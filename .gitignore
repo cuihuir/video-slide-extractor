@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local media and generated output
+videos/
+outputs/
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.pdf
+*.png
+*.jpg
+*.jpeg
+
+# Local agent/tool state
+.codex
+.superpowers/
+docs/superpowers/
+
+# OS/editor
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "video2pdf"
+version = "0.1.0"
+description = "Extract clean slide images from course videos and assemble them into PDF files."
+requires-python = ">=3.10"
+dependencies = [
+  "fastapi",
+  "numpy",
+  "opencv-python",
+  "Pillow",
+  "python-multipart",
+  "uvicorn",
+]
+
+[project.optional-dependencies]
+ocr = [
+  "rapidocr-onnxruntime",
+]
+
+[project.scripts]
+video2pdf = "video2pdf.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
