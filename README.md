@@ -12,13 +12,16 @@ This project is built for recorded lessons where the teacher writes over printed
 - Configurable ROI cropping, frame sampling interval, and page-change threshold.
 - Hand/skin-area detection to avoid hand-obscured frames.
 - Blur penalty to prefer sharp frames.
-- Optional OCR with RapidOCR for text-aware splitting and deduplication.
+- Nearby-frame refinement for replacing blurry selected pages with clearer same-page frames.
+- Optional OCR with RapidOCR for text-aware deduplication, with OCR splitting available when needed.
+- Annotation-aware adjacent dedupe for removing handwritten-answer progress frames.
 - Debug JSON output for inspecting timestamps, scores, and selected frames.
 
 ## Project Structure
 
 ```text
 src/video2pdf/        Core package, CLI, FastAPI app, extraction pipeline
+frontend/             Vue 3 + Tailwind CSS web UI
 tests/                Unit tests
 outputs/              Generated local runs, ignored by git
 videos/               Local sample videos, ignored by git
@@ -40,6 +43,17 @@ python3 -m pip install -e ".[ocr]"
 
 ## Run the Web App
 
+Build the Vue/Tailwind frontend first:
+
+```bash
+cd frontend
+npm install
+npm run build
+cd ..
+```
+
+Then start FastAPI:
+
 ```bash
 PYTHONPATH=src uvicorn video2pdf.web_app:app --host 127.0.0.1 --port 8020
 ```
@@ -56,6 +70,8 @@ Each web run is saved under:
 outputs/runs/YYYYMMDD-HHMMSS-video-name/
 ```
 
+After a run completes, open the review page from the status panel. The review page shows all extracted slide images, lets you delete or restore pages, move pages up or down, and regenerate the PDF. Review choices are saved in `review.json` inside the run directory.
+
 ## Run the CLI
 
 ```bash
@@ -69,7 +85,9 @@ PYTHONPATH=src python3 -m video2pdf \
   --change-confirmations 1 \
   --ocr auto \
   --ocr-sample-interval 10 \
-  --min-sharpness 500 \
+  --annotation-duplicate-threshold 430 \
+  --blur-refine-difference-threshold 430 \
+  --min-sharpness 800 \
   --debug
 ```
 
@@ -78,13 +96,15 @@ The output directory contains:
 - `*.pdf`: final PDF.
 - `slides/slide_###.png`: selected page images.
 - `debug/clusters.json`: selection metadata.
+- `review.json`: manual review order after using the Web review page.
 
 ## Testing
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests
+cd frontend && npm run build
 ```
 
 ## Notes
 
-The tool favors avoiding missing pages over aggressively removing duplicates. OCR and image similarity are used conservatively, so imperfect OCR should not delete pages by itself.
+The tool favors avoiding missing pages over aggressively removing duplicates. OCR dedupe is enabled by default when RapidOCR is installed; OCR-based cluster splitting is off by default because it is slower and should be enabled with `--ocr-split` only when visually similar pages are being missed.

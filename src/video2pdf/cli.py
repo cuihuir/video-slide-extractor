@@ -33,14 +33,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--min-sharpness",
         type=float,
-        default=500.0,
+        default=800.0,
         help="Prefer frames at or above this Laplacian sharpness score; lower values are treated as blurry.",
     )
     parser.add_argument(
         "--ocr",
         choices=("auto", "require", "off"),
         default="auto",
-        help="Use OCR for text-aware splitting and dedupe. auto uses OCR when installed.",
+        help="Use OCR for text-aware dedupe. auto uses OCR when installed.",
     )
     parser.add_argument("--ocr-min-chars", type=int, default=6, help="Minimum OCR text length to trust")
     parser.add_argument(
@@ -56,12 +56,38 @@ def build_parser() -> argparse.ArgumentParser:
         help="Merge adjacent pages when OCR text similarity is at least this value",
     )
     parser.add_argument(
+        "--dedupe-image-threshold",
+        type=float,
+        default=350.0,
+        help="Only OCR-merge adjacent pages when their visual difference is below this value",
+    )
+    parser.add_argument(
+        "--visual-duplicate-threshold",
+        type=float,
+        default=260.0,
+        help="Merge adjacent pages with visual difference below this value unless OCR text clearly differs",
+    )
+    parser.add_argument(
+        "--annotation-duplicate-threshold",
+        type=float,
+        default=430.0,
+        help="Merge adjacent pages below this looser threshold when the change looks like handwriting, hands, or blur",
+    )
+    parser.add_argument(
+        "--blur-refine-difference-threshold",
+        type=float,
+        default=430.0,
+        help="Replace blurry selected frames with nearby clearer frames only below this similarity threshold",
+    )
+    parser.add_argument(
         "--ocr-sample-interval",
         type=float,
         default=10.0,
         help="Seconds between OCR checks inside a visual cluster",
     )
-    parser.add_argument("--no-ocr-dedupe", action="store_true", help="Use OCR splitting but skip OCR dedupe")
+    parser.add_argument("--ocr-split", action="store_true", help="Use OCR to split same-looking visual clusters")
+    parser.add_argument("--no-ocr-dedupe", action="store_true", help="Skip OCR-based adjacent duplicate removal")
+    parser.add_argument("--no-blur-refine", action="store_true", help="Skip nearby-frame search for blurry selected pages")
     parser.add_argument("--debug", action="store_true", help="Write debug summary files")
     return parser
 
@@ -86,8 +112,14 @@ def main(argv: list[str] | None = None) -> int:
         ocr_min_chars=args.ocr_min_chars,
         ocr_split_threshold=args.ocr_split_threshold,
         ocr_duplicate_threshold=args.ocr_duplicate_threshold,
+        dedupe_image_threshold=args.dedupe_image_threshold,
+        visual_duplicate_threshold=args.visual_duplicate_threshold,
+        annotation_duplicate_threshold=args.annotation_duplicate_threshold,
         ocr_sample_interval=args.ocr_sample_interval,
+        ocr_split=args.ocr_split,
         ocr_dedupe=not args.no_ocr_dedupe,
+        blur_refine=not args.no_blur_refine,
+        blur_refine_difference_threshold=args.blur_refine_difference_threshold,
     )
 
     try:

@@ -41,8 +41,19 @@ class ROITest(unittest.TestCase):
 
         self.assertEqual(config.ocr_mode, "auto")
         self.assertTrue(config.ocr_dedupe)
+        self.assertFalse(config.ocr_split)
         self.assertEqual(config.ocr_min_chars, 6)
-        self.assertEqual(config.min_sharpness, 500.0)
+        self.assertEqual(config.min_sharpness, 800.0)
+        self.assertEqual(config.visual_duplicate_threshold, 260.0)
+        self.assertTrue(config.blur_refine)
+        self.assertEqual(config.blur_refine_difference_threshold, 430.0)
+
+    def test_rejects_negative_visual_duplicate_threshold(self):
+        with self.assertRaisesRegex(ValueError, "visual_duplicate_threshold must be non-negative"):
+            ProcessingConfig.from_paths(
+                input_path=Path("videos/1-1.mp4"),
+                visual_duplicate_threshold=-1.0,
+            )
 
 
 if __name__ == "__main__":

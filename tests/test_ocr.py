@@ -7,6 +7,7 @@ from video2pdf.clean_frame_selection import FrameScore, SelectedFrame
 from video2pdf.frame_sampling import FrameSample
 from video2pdf.ocr import (
     OcrPage,
+    dedupe_selected_by_ocr_with_report,
     dedupe_selected_by_ocr,
     normalize_ocr_text,
     split_cluster_by_ocr,
@@ -97,6 +98,22 @@ class OcrTest(unittest.TestCase):
         self.assertEqual(len(deduped), 1)
         self.assertEqual(deduped[0].sample.index, 1)
 
+    def test_dedupe_selected_by_ocr_reports_dropped_duplicate_reason(self):
+        items = [selected(0, "练习巩固第一题", 12.0), selected(1, "练习巩固第一题", 0.0)]
+        engine = FakeOcrEngine({0: "练习巩固第一题", 1: "练习巩固第一题"})
+
+        result = dedupe_selected_by_ocr_with_report(
+            items,
+            engine,
+            min_chars=4,
+            duplicate_threshold=0.95,
+        )
+
+        self.assertEqual(len(result.selected), 1)
+        self.assertEqual(result.decisions[0]["action"], "merge")
+        self.assertEqual(result.decisions[0]["reason"], "ocr_duplicate")
+        self.assertGreaterEqual(result.decisions[0]["text_similarity"], 0.95)
+
     def test_dedupe_selected_by_ocr_keeps_different_text(self):
         items = [selected(0, "比较多位数大小的方法", 0.0), selected(1, "练习巩固第一题", 0.0)]
         engine = FakeOcrEngine({0: "比较多位数大小的方法", 1: "练习巩固第一题"})
@@ -109,6 +126,22 @@ class OcrTest(unittest.TestCase):
         )
 
         self.assertEqual(len(deduped), 2)
+
+    def test_dedupe_selected_by_ocr_keeps_same_text_when_images_are_very_different(self):
+        left = selected(0, "练习巩固", 0.0)
+        right = selected(1, "练习巩固", 0.0)
+        right.sample.image[:] = 20
+        engine = FakeOcrEngine({0: "练习巩固", 1: "练习巩固"})
+
+        result = dedupe_selected_by_ocr_with_report(
+            [left, right],
+            engine,
+            min_chars=4,
+            duplicate_threshold=0.95,
+            max_image_difference=80.0,
+        )
+
+        self.assertEqual(len(result.selected), 2)
 
 
 if __name__ == "__main__":

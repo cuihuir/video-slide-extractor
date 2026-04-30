@@ -59,11 +59,18 @@ class ExportersTest(unittest.TestCase):
 
     def test_write_debug_summary_records_clusters_and_scores(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = write_debug_summary([selected_frame(0, 30)], Path(tmp))
+            path = write_debug_summary(
+                [selected_frame(0, 30)],
+                Path(tmp),
+                dedupe_decisions=[{"action": "drop", "reason": "ocr_duplicate"}],
+                roi={"x": 20, "y": 90, "width": 950, "height": 540},
+            )
             data = json.loads(path.read_text(encoding="utf-8"))
 
             self.assertEqual(data["slide_count"], 1)
             self.assertEqual(data["slides"][0]["timestamp"], 0.0)
+            self.assertEqual(data["dedupe_decisions"][0]["reason"], "ocr_duplicate")
+            self.assertEqual(data["roi"]["width"], 950)
 
     def test_create_pdf_writes_multipage_pdf(self):
         with tempfile.TemporaryDirectory() as tmp:

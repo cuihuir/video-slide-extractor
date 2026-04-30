@@ -1,0 +1,34 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --color-cream-50: #fffaf3;
+  --color-cream-100: #f8efe2;
+  --color-mint-600: #0f766e;
+  --color-rose-soft: #f6d9d2;
+}
+
+html {
+  background: #fffaf3;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+.soft-shadow {
+  box-shadow: 0 20px 60px rgba(50, 43, 34, 0.08);
+}
+
+.paper-texture {
+  background:
+    radial-gradient(circle at top left, rgba(15, 118, 110, 0.10), transparent 32rem),
+    linear-gradient(135deg, #fffaf3 0%, #f6efe8 48%, #eef7f4 100%);
+}

@@ -56,13 +56,38 @@ class ProcessingConfig:
     change_confirmations: int = 1
     debug: bool = False
     max_frames: int | None = None
-    min_sharpness: float = 500.0
+    min_sharpness: float = 800.0
     ocr_mode: str = "auto"
     ocr_min_chars: int = 6
     ocr_split_threshold: float = 0.72
     ocr_duplicate_threshold: float = 0.96
+    dedupe_image_threshold: float = 350.0
+    visual_duplicate_threshold: float = 260.0
+    annotation_duplicate_threshold: float = 430.0
     ocr_sample_interval: float = 10.0
+    ocr_split: bool = False
     ocr_dedupe: bool = True
+    blur_refine: bool = True
+    blur_refine_difference_threshold: float = 430.0
+    blur_search_seconds: float = 1.0
+    blur_search_step: float = 0.25
+
+    def __post_init__(self) -> None:
+        _require_positive("frame_interval", self.frame_interval)
+        _require_non_negative("similarity_threshold", self.similarity_threshold)
+        _require_non_negative("min_cluster_seconds", self.min_cluster_seconds)
+        _require_non_negative("min_sharpness", self.min_sharpness)
+        _require_non_negative("ocr_split_threshold", self.ocr_split_threshold)
+        _require_non_negative("ocr_duplicate_threshold", self.ocr_duplicate_threshold)
+        _require_non_negative("dedupe_image_threshold", self.dedupe_image_threshold)
+        _require_non_negative("visual_duplicate_threshold", self.visual_duplicate_threshold)
+        _require_non_negative("annotation_duplicate_threshold", self.annotation_duplicate_threshold)
+        _require_non_negative("ocr_sample_interval", self.ocr_sample_interval)
+        _require_non_negative("blur_refine_difference_threshold", self.blur_refine_difference_threshold)
+        _require_non_negative("blur_search_seconds", self.blur_search_seconds)
+        _require_positive("blur_search_step", self.blur_search_step)
+        if self.change_confirmations < 1:
+            raise ValueError("change_confirmations must be at least 1")
 
     @classmethod
     def from_paths(
@@ -76,13 +101,21 @@ class ProcessingConfig:
         change_confirmations: int = 1,
         debug: bool = False,
         max_frames: int | None = None,
-        min_sharpness: float = 500.0,
+        min_sharpness: float = 800.0,
         ocr_mode: str = "auto",
         ocr_min_chars: int = 6,
         ocr_split_threshold: float = 0.72,
         ocr_duplicate_threshold: float = 0.96,
+        dedupe_image_threshold: float = 350.0,
+        visual_duplicate_threshold: float = 260.0,
+        annotation_duplicate_threshold: float = 430.0,
         ocr_sample_interval: float = 10.0,
+        ocr_split: bool = False,
         ocr_dedupe: bool = True,
+        blur_refine: bool = True,
+        blur_refine_difference_threshold: float = 430.0,
+        blur_search_seconds: float = 1.0,
+        blur_search_step: float = 0.25,
     ) -> "ProcessingConfig":
         if output_dir is None:
             output_dir = Path("outputs") / input_path.stem
@@ -101,8 +134,16 @@ class ProcessingConfig:
             ocr_min_chars=ocr_min_chars,
             ocr_split_threshold=ocr_split_threshold,
             ocr_duplicate_threshold=ocr_duplicate_threshold,
+            dedupe_image_threshold=dedupe_image_threshold,
+            visual_duplicate_threshold=visual_duplicate_threshold,
+            annotation_duplicate_threshold=annotation_duplicate_threshold,
             ocr_sample_interval=ocr_sample_interval,
+            ocr_split=ocr_split,
             ocr_dedupe=ocr_dedupe,
+            blur_refine=blur_refine,
+            blur_refine_difference_threshold=blur_refine_difference_threshold,
+            blur_search_seconds=blur_search_seconds,
+            blur_search_step=blur_search_step,
         )
 
     @property
@@ -116,3 +157,13 @@ class ProcessingConfig:
     @property
     def pdf_path(self) -> Path:
         return self.output_dir / f"{self.input_path.stem}.pdf"
+
+
+def _require_non_negative(name: str, value: float) -> None:
+    if value < 0:
+        raise ValueError(f"{name} must be non-negative")
+
+
+def _require_positive(name: str, value: float) -> None:
+    if value <= 0:
+        raise ValueError(f"{name} must be positive")

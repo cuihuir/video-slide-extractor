@@ -27,7 +27,7 @@ class SelectedFrame:
     score: FrameScore
 
 
-def select_cleanest_frame(cluster: SlideCluster, min_sharpness: float = 500.0) -> SelectedFrame:
+def select_cleanest_frame(cluster: SlideCluster, min_sharpness: float = 800.0) -> SelectedFrame:
     if not cluster.samples:
         raise ValueError("Cannot select a frame from an empty cluster")
     baseline = estimate_cluster_baseline([sample.image for sample in cluster.samples])
@@ -50,7 +50,7 @@ def score_frame(
     image: np.ndarray,
     baseline: np.ndarray,
     sample: FrameSample | None = None,
-    min_sharpness: float = 500.0,
+    min_sharpness: float = 800.0,
 ) -> FrameScore:
     if image.shape != baseline.shape:
         baseline = cv2.resize(baseline, (image.shape[1], image.shape[0]))

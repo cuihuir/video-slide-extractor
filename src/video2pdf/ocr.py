@@ -8,7 +8,7 @@ from typing import Protocol
 import numpy as np
 
 from .clean_frame_selection import SelectedFrame
-from .slide_grouping import SlideCluster
+from .slide_grouping import SlideCluster, image_difference
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,12 @@ class OcrPage:
     @property
     def normalized_text(self) -> str:
         return normalize_ocr_text(self.text)
+
+
+@dataclass(frozen=True)
+class OcrDedupeResult:
+    selected: list[SelectedFrame]
+    decisions: list[dict]
 
 
 class OcrEngine(Protocol):
@@ -144,25 +150,64 @@ def dedupe_selected_by_ocr(
     engine: OcrEngine,
     min_chars: int,
     duplicate_threshold: float,
+    max_image_difference: float | None = None,
 ) -> list[SelectedFrame]:
+    return dedupe_selected_by_ocr_with_report(
+        selected,
+        engine,
+        min_chars=min_chars,
+        duplicate_threshold=duplicate_threshold,
+        max_image_difference=max_image_difference,
+    ).selected
+
+
+def dedupe_selected_by_ocr_with_report(
+    selected: list[SelectedFrame],
+    engine: OcrEngine,
+    min_chars: int,
+    duplicate_threshold: float,
+    max_image_difference: float | None = None,
+) -> OcrDedupeResult:
     if not selected:
-        return []
+        return OcrDedupeResult(selected=[], decisions=[])
     deduped: list[SelectedFrame] = []
+    decisions: list[dict] = []
     previous_text = ""
     for item in selected:
         current_text = _recognize_text(engine, item.sample)
+        similarity = text_similarity(previous_text, current_text)
         if (
             deduped
             and len(previous_text) >= min_chars
             and len(current_text) >= min_chars
-            and text_similarity(previous_text, current_text) >= duplicate_threshold
+            and similarity >= duplicate_threshold
+            and _is_visually_similar(deduped[-1], item, max_image_difference)
         ):
+            kept_before = deduped[-1]
+            visual_difference = image_difference(
+                kept_before.sample.image,
+                item.sample.image,
+            ).combined
             deduped[-1] = _better_frame(deduped[-1], item)
+            kept = deduped[-1]
+            dropped = item if kept is kept_before else kept_before
+            decisions.append(
+                {
+                    "action": "merge",
+                    "reason": "ocr_duplicate",
+                    "kept_source_frame_index": kept.sample.index,
+                    "dropped_source_frame_index": dropped.sample.index,
+                    "text_similarity": similarity,
+                    "image_difference": visual_difference,
+                    "kept_skin_like": kept.score.skin_like,
+                    "dropped_skin_like": dropped.score.skin_like,
+                }
+            )
             previous_text = _recognize_text(engine, deduped[-1].sample)
         else:
             deduped.append(item)
             previous_text = current_text
-    return deduped
+    return OcrDedupeResult(selected=deduped, decisions=decisions)
 
 
 def _recognize_text(engine: OcrEngine, sample) -> str:
@@ -184,6 +229,16 @@ def _better_frame(left: SelectedFrame, right: SelectedFrame) -> SelectedFrame:
     left_key = (left.score.skin_like, left.score.total)
     right_key = (right.score.skin_like, right.score.total)
     return right if right_key < left_key else left
+
+
+def _is_visually_similar(
+    left: SelectedFrame,
+    right: SelectedFrame,
+    max_image_difference: float | None,
+) -> bool:
+    if max_image_difference is None:
+        return True
+    return image_difference(left.sample.image, right.sample.image).combined <= max_image_difference
 
 
 def _is_text_feature(char: str) -> bool:
