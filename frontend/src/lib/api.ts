@@ -1,4 +1,4 @@
-import type { RunRecord, SlideList } from '../types'
+import type { BatchRecord, RunRecord, SlideList } from '../types'
 
 async function parseJson<T>(response: Response): Promise<T> {
   const data = await response.json()
@@ -15,6 +15,14 @@ export async function createRun(formData: FormData): Promise<RunRecord> {
 
 export async function getRun(runId: string): Promise<RunRecord> {
   return parseJson<RunRecord>(await fetch(`/api/runs/${runId}`))
+}
+
+export async function createBatch(formData: FormData): Promise<BatchRecord> {
+  return parseJson<BatchRecord>(await fetch('/api/batches', { method: 'POST', body: formData }))
+}
+
+export async function getBatch(batchId: string): Promise<BatchRecord> {
+  return parseJson<BatchRecord>(await fetch(`/api/batches/${batchId}`))
 }
 
 export async function getSlides(runId: string): Promise<SlideList> {

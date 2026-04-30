@@ -4,6 +4,8 @@ import re
 import shutil
 import traceback
 import json
+import threading
+from contextlib import asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -33,21 +35,35 @@ class RunRecord:
     input_path: Path
     output_dir: Path
     pdf_path: Path
+    batch_id: str | None = None
     slide_count: int | None = None
     error: str | None = None
 
     def to_dict(self) -> dict:
         return {
             "run_id": self.run_id,
+            "batch_id": self.batch_id,
             "status": self.status,
             "input": str(self.input_path),
+            "filename": self.input_path.name,
             "output_dir": str(self.output_dir),
             "pdf_path": str(self.pdf_path),
             "slide_count": self.slide_count,
             "error": self.error,
-            "pdf_url": f"/api/runs/{self.run_id}/pdf" if self.status == "completed" else None,
+            "pdf_url": _pdf_url(self) if self.status == "completed" else None,
             "review_url": f"/review/{self.run_id}" if self.status == "completed" else None,
         }
+
+
+def _pdf_url(record: RunRecord) -> str:
+    version = record.pdf_path.stat().st_mtime_ns if record.pdf_path.exists() else 0
+    return f"/api/runs/{record.run_id}/pdf?v={version}"
+
+
+@dataclass
+class BatchRecord:
+    batch_id: str
+    run_ids: list[str]
 
 
 class RebuildPdfRequest(BaseModel):
@@ -60,11 +76,16 @@ class RunManager:
     runner: PipelineRunner = run_pipeline
     clock: Clock = field(default_factory=lambda: lambda: datetime.now().strftime("%Y%m%d-%H%M%S"))
     run_in_background: bool = True
+    max_workers: int = 2
 
     def __post_init__(self) -> None:
+        if self.max_workers < 1:
+            raise ValueError("max_workers must be at least 1")
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         self._records: dict[str, RunRecord] = {}
-        self._executor = ThreadPoolExecutor(max_workers=1)
+        self._batches: dict[str, BatchRecord] = {}
+        self._lock = threading.RLock()
+        self._executor = ThreadPoolExecutor(max_workers=self.max_workers)
 
     def create_run(
         self,
@@ -83,6 +104,114 @@ class RunManager:
         ocr_split: bool,
         debug: bool,
     ) -> RunRecord:
+        record, config = self._prepare_run(
+            video=video,
+            roi=roi,
+            frame_interval=frame_interval,
+            similarity_threshold=similarity_threshold,
+            min_cluster_seconds=min_cluster_seconds,
+            change_confirmations=change_confirmations,
+            ocr_mode=ocr_mode,
+            ocr_sample_interval=ocr_sample_interval,
+            dedupe_image_threshold=dedupe_image_threshold,
+            visual_duplicate_threshold=visual_duplicate_threshold,
+            annotation_duplicate_threshold=annotation_duplicate_threshold,
+            min_sharpness=min_sharpness,
+            ocr_split=ocr_split,
+            debug=debug,
+            batch_id=None,
+        )
+        self._submit_run(record.run_id, config)
+        return record
+
+    def create_batch(
+        self,
+        videos: list[UploadFile],
+        roi: str | None,
+        frame_interval: float,
+        similarity_threshold: float,
+        min_cluster_seconds: float,
+        change_confirmations: int,
+        ocr_mode: str,
+        ocr_sample_interval: float,
+        dedupe_image_threshold: float,
+        visual_duplicate_threshold: float,
+        annotation_duplicate_threshold: float,
+        min_sharpness: float,
+        ocr_split: bool,
+        debug: bool,
+    ) -> dict:
+        if not videos:
+            raise ValueError("At least one video must be uploaded")
+        batch_id = self._unique_batch_id(f"{self.clock()}-batch")
+        run_configs: list[tuple[RunRecord, ProcessingConfig]] = []
+        for video in videos:
+            run_configs.append(
+                self._prepare_run(
+                    video=video,
+                    roi=roi,
+                    frame_interval=frame_interval,
+                    similarity_threshold=similarity_threshold,
+                    min_cluster_seconds=min_cluster_seconds,
+                    change_confirmations=change_confirmations,
+                    ocr_mode=ocr_mode,
+                    ocr_sample_interval=ocr_sample_interval,
+                    dedupe_image_threshold=dedupe_image_threshold,
+                    visual_duplicate_threshold=visual_duplicate_threshold,
+                    annotation_duplicate_threshold=annotation_duplicate_threshold,
+                    min_sharpness=min_sharpness,
+                    ocr_split=ocr_split,
+                    debug=debug,
+                    batch_id=batch_id,
+                )
+            )
+        with self._lock:
+            self._batches[batch_id] = BatchRecord(
+                batch_id=batch_id,
+                run_ids=[record.run_id for record, _ in run_configs],
+            )
+        for record, config in run_configs:
+            self._submit_run(record.run_id, config)
+        return self.get_batch(batch_id)
+
+    def get_batch(self, batch_id: str) -> dict:
+        with self._lock:
+            batch = self._batches.get(batch_id)
+            if batch is None:
+                raise KeyError(batch_id)
+            records = [self._records[run_id] for run_id in batch.run_ids]
+        statuses = [record.status for record in records]
+        return {
+            "batch_id": batch.batch_id,
+            "total": len(records),
+            "queued": statuses.count("queued"),
+            "running": statuses.count("running"),
+            "completed": statuses.count("completed"),
+            "failed": statuses.count("failed"),
+            "runs": [record.to_dict() for record in records],
+        }
+
+    def shutdown(self, wait: bool = True) -> None:
+        self._executor.shutdown(wait=wait)
+
+    def _prepare_run(
+        self,
+        video: UploadFile,
+        roi: str | None,
+        frame_interval: float,
+        similarity_threshold: float,
+        min_cluster_seconds: float,
+        change_confirmations: int,
+        ocr_mode: str,
+        ocr_sample_interval: float,
+        dedupe_image_threshold: float,
+        visual_duplicate_threshold: float,
+        annotation_duplicate_threshold: float,
+        min_sharpness: float,
+        ocr_split: bool,
+        debug: bool,
+        batch_id: str | None,
+    ) -> tuple[RunRecord, ProcessingConfig]:
         filename = Path(video.filename or "video.mp4").name
         stem = _slugify(Path(filename).stem) or "video"
         run_id = self._unique_run_id(f"{self.clock()}-{stem}")
@@ -117,19 +246,25 @@ class RunManager:
             input_path=input_path,
             output_dir=run_dir,
             pdf_path=config.pdf_path,
+            batch_id=batch_id,
         )
-        self._records[run_id] = record
+        with self._lock:
+            self._records[run_id] = record
+        return record, config
+
+    def _submit_run(self, run_id: str, config: ProcessingConfig) -> None:
         if self.run_in_background:
             self._executor.submit(self._run, run_id, config)
         else:
             self._run(run_id, config)
-        return record
 
     def get(self, run_id: str) -> RunRecord:
-        record = self._records.get(run_id)
+        with self._lock:
+            record = self._records.get(run_id)
         if record is None:
             record = self._load_record_from_disk(run_id)
-            self._records[run_id] = record
+            with self._lock:
+                self._records[run_id] = record
         return record
 
     def list_slides(self, run_id: str) -> list[dict]:
@@ -170,24 +305,37 @@ class RunManager:
         return record
 
     def _run(self, run_id: str, config: ProcessingConfig) -> None:
-        record = self._records[run_id]
-        record.status = "running"
+        with self._lock:
+            record = self._records[run_id]
+            record.status = "running"
         try:
             result = self.runner(config)
         except Exception as exc:
-            record.status = "failed"
-            record.error = f"{exc}\n{traceback.format_exc()}"
+            with self._lock:
+                record.status = "failed"
+                record.error = f"{exc}\n{traceback.format_exc()}"
             return
-        record.status = "completed"
-        record.slide_count = int(getattr(result, "slide_count", 0))
-        record.pdf_path = config.pdf_path
+        with self._lock:
+            record.status = "completed"
+            record.slide_count = int(getattr(result, "slide_count", 0))
+            record.pdf_path = config.pdf_path
 
     def _unique_run_id(self, base: str) -> str:
         candidate = base
         suffix = 2
-        while (self.runs_dir / candidate).exists() or candidate in self._records:
-            candidate = f"{base}-{suffix}"
-            suffix += 1
+        with self._lock:
+            while (self.runs_dir / candidate).exists() or candidate in self._records:
+                candidate = f"{base}-{suffix}"
+                suffix += 1
+        return candidate
+
+    def _unique_batch_id(self, base: str) -> str:
+        candidate = base
+        suffix = 2
+        with self._lock:
+            while candidate in self._batches:
+                candidate = f"{base}-{suffix}"
+                suffix += 1
         return candidate
 
     def _load_record_from_disk(self, run_id: str) -> RunRecord:
@@ -232,7 +380,15 @@ class RunManager:
 
 def create_app(manager: RunManager | None = None, frontend_dist: Path | None = None) -> FastAPI:
     manager = manager or RunManager()
-    app = FastAPI(title="video2pdf")
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        try:
+            yield
+        finally:
+            manager.shutdown(wait=False)
+
+    app = FastAPI(title="video2pdf", lifespan=lifespan)
     frontend_index = _frontend_index(frontend_dist)
     if frontend_index is not None and (frontend_index.parent / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=frontend_index.parent / "assets"), name="frontend-assets")
@@ -297,6 +453,50 @@ def create_app(manager: RunManager | None = None, frontend_dist: Path | None = N
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return record.to_dict()
 
+    @app.post("/api/batches")
+    def create_batch(
+        videos: list[UploadFile] = File(...),
+        roi: str | None = Form(default=None),
+        frame_interval: float = Form(default=1.0),
+        similarity_threshold: float = Form(default=250.0),
+        min_cluster_seconds: float = Form(default=0.0),
+        change_confirmations: int = Form(default=1),
+        ocr: str = Form(default="auto"),
+        ocr_sample_interval: float = Form(default=10.0),
+        dedupe_image_threshold: float = Form(default=350.0),
+        visual_duplicate_threshold: float = Form(default=260.0),
+        annotation_duplicate_threshold: float = Form(default=430.0),
+        min_sharpness: float = Form(default=800.0),
+        ocr_split: bool = Form(default=False),
+        debug: bool = Form(default=True),
+    ) -> dict:
+        try:
+            return manager.create_batch(
+                videos=videos,
+                roi=roi,
+                frame_interval=frame_interval,
+                similarity_threshold=similarity_threshold,
+                min_cluster_seconds=min_cluster_seconds,
+                change_confirmations=change_confirmations,
+                ocr_mode=ocr,
+                ocr_sample_interval=ocr_sample_interval,
+                dedupe_image_threshold=dedupe_image_threshold,
+                visual_duplicate_threshold=visual_duplicate_threshold,
+                annotation_duplicate_threshold=annotation_duplicate_threshold,
+                min_sharpness=min_sharpness,
+                ocr_split=ocr_split,
+                debug=debug,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/batches/{batch_id}")
+    def get_batch(batch_id: str) -> dict:
+        try:
+            return manager.get_batch(batch_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="batch not found") from exc
+
     @app.get("/api/runs/{run_id}")
     def get_run(run_id: str) -> dict:
         try:
@@ -312,7 +512,12 @@ def create_app(manager: RunManager | None = None, frontend_dist: Path | None = N
             raise HTTPException(status_code=404, detail="run not found") from exc
         if record.status != "completed" or not record.pdf_path.exists():
             raise HTTPException(status_code=404, detail="pdf is not ready")
-        return FileResponse(record.pdf_path, media_type="application/pdf", filename=record.pdf_path.name)
+        return FileResponse(
+            record.pdf_path,
+            media_type="application/pdf",
+            filename=record.pdf_path.name,
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/api/runs/{run_id}/slides")
     def get_slides(run_id: str) -> dict:

@@ -12,6 +12,7 @@ const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
 const message = ref('')
+const pdfHref = ref(`/api/runs/${props.runId}/pdf`)
 const thumbStripRef = ref<HTMLElement | null>(null)
 const trashStripRef = ref<HTMLElement | null>(null)
 
@@ -123,6 +124,9 @@ async function save() {
   try {
     const selected = activeSlides.value.map((slide) => slide.filename)
     const run = await rebuildPdf(props.runId, selected)
+    if (run.pdf_url) {
+      pdfHref.value = run.pdf_url
+    }
     message.value = `已重新生成，保留 ${run.slide_count} 页`
   } catch (exc) {
     error.value = exc instanceof Error ? exc.message : '重新生成失败'
@@ -145,7 +149,7 @@ onMounted(load)
         <a href="/" class="inline-flex min-h-10 items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-black/5">
           <Home class="h-4 w-4" /> 返回首页
         </a>
-        <a :href="`/api/runs/${runId}/pdf`" target="_blank" class="inline-flex min-h-10 items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-black/5">
+        <a :href="pdfHref" target="_blank" class="inline-flex min-h-10 items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm ring-1 ring-black/5">
           <Download class="h-4 w-4" /> 打开 PDF
         </a>
         <button :disabled="saving || activeSlides.length === 0" class="inline-flex min-h-10 items-center gap-2 rounded-lg bg-mint-600 px-4 py-2 text-sm font-medium text-white shadow-sm disabled:opacity-50" @click="save">

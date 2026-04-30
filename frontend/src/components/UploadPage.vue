@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronDown, Download, FileVideo, Heart, Loader2, Settings2, Sparkles } from 'lucide-vue-next'
-import { createRun, getRun } from '../lib/api'
-import type { RunRecord } from '../types'
+import { createBatch, getBatch } from '../lib/api'
+import type { BatchRecord, RunRecord } from '../types'
 
 type PresetKey = 'safe' | 'balanced' | 'compact'
 
@@ -16,6 +16,12 @@ interface Preset {
     annotation_duplicate_threshold: string
     min_sharpness: string
   }
+}
+
+interface BatchHistoryItem {
+  batch_id: string
+  label: string
+  created_at: string
 }
 
 const presets: Preset[] = [
@@ -54,7 +60,10 @@ const presets: Preset[] = [
   },
 ]
 
-const file = ref<File | null>(null)
+const selectedFiles = ref<File[]>([])
+const LAST_BATCH_KEY = 'video-slide-extractor:last-batch-id'
+const BATCH_HISTORY_KEY = 'video-slide-extractor:batch-history'
+const TAB_BATCH_KEY = 'video-slide-extractor:tab-batch-id'
 const presetKey = ref<PresetKey>('balanced')
 const showAdvanced = ref(false)
 const roi = ref('20,90,950,540')
@@ -69,14 +78,23 @@ const similarityThreshold = ref('250')
 const visualDuplicateThreshold = ref('260')
 const annotationDuplicateThreshold = ref('430')
 const minSharpness = ref('800')
-const currentRun = ref<RunRecord | null>(null)
+const batchRun = ref<BatchRecord | null>(null)
+const batchHistory = ref<BatchHistoryItem[]>([])
 const error = ref('')
-const isSubmitting = ref(false)
+const isUploading = ref(false)
 let pollTimer: number | null = null
 
 const selectedPreset = computed(() => presets.find((preset) => preset.key === presetKey.value) ?? presets[0])
-const completed = computed(() => currentRun.value?.status === 'completed')
-const running = computed(() => currentRun.value?.status === 'queued' || currentRun.value?.status === 'running')
+const batchDone = computed(() => {
+  const batch = batchRun.value
+  return !!batch && batch.total > 0 && batch.completed + batch.failed >= batch.total
+})
+const running = computed(() => !!batchRun.value && !batchDone.value)
+const batchProgress = computed(() => {
+  const batch = batchRun.value
+  if (!batch || batch.total === 0) return 0
+  return Math.round(((batch.completed + batch.failed) / batch.total) * 100)
+})
 
 function applyPreset(key: PresetKey) {
   presetKey.value = key
@@ -89,7 +107,7 @@ function applyPreset(key: PresetKey) {
 
 function chooseFile(event: Event) {
   const input = event.target as HTMLInputElement
-  file.value = input.files?.[0] ?? null
+  selectedFiles.value = Array.from(input.files ?? [])
 }
 
 function formValue(formData: FormData, name: string, value: string) {
@@ -97,12 +115,13 @@ function formValue(formData: FormData, name: string, value: string) {
 }
 
 async function submit() {
-  if (!file.value || isSubmitting.value) return
-  isSubmitting.value = true
+  if (!selectedFiles.value.length || isUploading.value) return
+  isUploading.value = true
   error.value = ''
-  currentRun.value = null
   const formData = new FormData()
-  formData.append('video', file.value)
+  for (const video of selectedFiles.value) {
+    formData.append('videos', video)
+  }
   formValue(formData, 'roi', roi.value)
   formValue(formData, 'frame_interval', frameInterval.value)
   formValue(formData, 'similarity_threshold', similarityThreshold.value)
@@ -117,31 +136,110 @@ async function submit() {
   formValue(formData, 'ocr_split', ocrSplit.value)
   formValue(formData, 'debug', 'true')
   try {
-    const run = await createRun(formData)
-    currentRun.value = run
-    startPolling(run.run_id)
+    const batch = await createBatch(formData)
+    batchRun.value = batch
+    rememberBatch(batch.batch_id)
+    startPolling(batch.batch_id)
+    selectedFiles.value = []
   } catch (exc) {
     error.value = exc instanceof Error ? exc.message : '启动失败'
-    isSubmitting.value = false
+  } finally {
+    isUploading.value = false
   }
 }
 
-function startPolling(runId: string) {
+function rememberBatch(batchId: string) {
+  window.localStorage.setItem(LAST_BATCH_KEY, batchId)
+  window.sessionStorage.setItem(TAB_BATCH_KEY, batchId)
+  const existing = batchHistory.value.filter((item) => item.batch_id !== batchId)
+  const label = batchRun.value?.batch_id === batchId ? batchLabel(batchRun.value) : batchId
+  batchHistory.value = [{ batch_id: batchId, label, created_at: new Date().toLocaleString() }, ...existing].slice(0, 20)
+  saveBatchHistory()
+  const url = new URL(window.location.href)
+  url.searchParams.set('batch', batchId)
+  window.history.replaceState({}, '', url)
+}
+
+async function restoreBatch() {
+  loadBatchHistory()
+  const batchId = new URLSearchParams(window.location.search).get('batch') || window.sessionStorage.getItem(TAB_BATCH_KEY) || window.localStorage.getItem(LAST_BATCH_KEY)
+  if (!batchId || batchRun.value) return
+  await selectBatch(batchId)
+}
+
+async function selectBatch(batchId: string) {
+  error.value = ''
+  try {
+    const batch = await getBatch(batchId)
+    batchRun.value = batch
+    rememberBatch(batch.batch_id)
+    if (batch.completed + batch.failed < batch.total) {
+      startPolling(batch.batch_id)
+    } else {
+      stopPolling()
+    }
+  } catch (exc) {
+    error.value = exc instanceof Error ? exc.message : '批次状态加载失败'
+    batchHistory.value = batchHistory.value.filter((item) => item.batch_id !== batchId)
+    saveBatchHistory()
+    if (window.localStorage.getItem(LAST_BATCH_KEY) === batchId) {
+      window.localStorage.removeItem(LAST_BATCH_KEY)
+    }
+  }
+}
+
+function startNewBatch() {
+  stopPolling()
+  batchRun.value = null
+  error.value = ''
+  window.sessionStorage.removeItem(TAB_BATCH_KEY)
+  const url = new URL(window.location.href)
+  url.searchParams.delete('batch')
+  window.history.replaceState({}, '', url)
+}
+
+function batchLabel(batch: BatchRecord) {
+  if (batch.runs.length === 1) return batch.runs[0].filename
+  const first = batch.runs[0]?.filename ?? batch.batch_id
+  return `${first} 等 ${batch.total} 个视频`
+}
+
+function loadBatchHistory() {
+  try {
+    const data = JSON.parse(window.localStorage.getItem(BATCH_HISTORY_KEY) || '[]')
+    batchHistory.value = Array.isArray(data)
+      ? data.filter((item): item is BatchHistoryItem => typeof item?.batch_id === 'string' && typeof item?.label === 'string' && typeof item?.created_at === 'string')
+      : []
+  } catch {
+    batchHistory.value = []
+  }
+}
+
+function saveBatchHistory() {
+  window.localStorage.setItem(BATCH_HISTORY_KEY, JSON.stringify(batchHistory.value))
+}
+
+function startPolling(batchId: string) {
   stopPolling()
   pollTimer = window.setInterval(async () => {
     try {
-      const run = await getRun(runId)
-      currentRun.value = run
-      if (run.status === 'completed' || run.status === 'failed') {
+      const batch = await getBatch(batchId)
+      batchRun.value = batch
+      if (batch.completed + batch.failed >= batch.total) {
         stopPolling()
-        isSubmitting.value = false
       }
     } catch (exc) {
       error.value = exc instanceof Error ? exc.message : '状态刷新失败'
       stopPolling()
-      isSubmitting.value = false
     }
   }, 1800)
+}
+
+function runStatusText(run: RunRecord) {
+  if (run.status === 'completed') return '待审阅'
+  if (run.status === 'running') return '处理中'
+  if (run.status === 'queued') return '排队中'
+  return '失败'
 }
 
 function stopPolling() {
@@ -151,6 +249,7 @@ function stopPolling() {
   }
 }
 
+onMounted(restoreBatch)
 onBeforeUnmount(stopPolling)
 </script>
 
@@ -185,15 +284,57 @@ onBeforeUnmount(stopPolling)
       </div>
 
       <div class="soft-shadow rounded-lg bg-white/90 p-5 ring-1 ring-black/5 backdrop-blur sm:p-6 lg:p-8">
+        <section class="mb-5 grid gap-3 rounded-lg bg-slate-50 p-4 ring-1 ring-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-base font-semibold text-slate-950">批次工作台</div>
+              <div class="mt-1 text-sm text-slate-500">{{ batchRun ? `当前批次 ${batchRun.batch_id}，点哪框哪个` : '可以新建批次，也可以切回最近处理过的批次' }}</div>
+            </div>
+            <button
+              type="button"
+              class="rounded-lg bg-white px-4 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-200"
+              @click="startNewBatch"
+            >
+              新建批次
+            </button>
+          </div>
+          <div v-if="batchHistory.length" class="flex gap-2 overflow-x-auto pb-1">
+            <button
+              v-for="item in batchHistory"
+              :key="item.batch_id"
+              type="button"
+              class="grid min-w-56 flex-none gap-1 rounded-lg border px-3 py-2 text-left text-sm transition"
+              :class="batchRun?.batch_id === item.batch_id ? 'border-mint-600 bg-emerald-50 text-slate-950 ring-2 ring-mint-600 ring-offset-2' : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'"
+              @click="selectBatch(item.batch_id)"
+            >
+              <span class="truncate font-medium">{{ item.label }}</span>
+              <span class="truncate text-xs text-slate-500">{{ item.created_at }}</span>
+            </button>
+          </div>
+        </section>
+
         <form class="grid gap-5" @submit.prevent="submit">
           <label class="group grid cursor-pointer gap-3 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/60 p-5 text-center transition hover:bg-emerald-50">
-            <input class="sr-only" type="file" accept="video/*" required @change="chooseFile" />
+            <input class="sr-only" type="file" accept="video/*" multiple required @change="chooseFile" />
             <span class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-white text-mint-600 shadow-sm">
               <FileVideo class="h-7 w-7" />
             </span>
-            <span class="text-base font-medium text-slate-950">{{ file ? file.name : '选择课程视频' }}</span>
-            <span class="text-sm text-slate-500">支持常见视频格式</span>
+            <span class="text-base font-medium text-slate-950">
+              {{ selectedFiles.length ? `已选择 ${selectedFiles.length} 个视频` : '选择课程视频' }}
+            </span>
+            <span class="text-sm text-slate-500">支持多选，后台会自动排队并有限并行处理</span>
           </label>
+
+          <div v-if="selectedFiles.length" class="grid gap-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
+            <div
+              v-for="video in selectedFiles"
+              :key="`${video.name}-${video.size}-${video.lastModified}`"
+              class="flex items-center justify-between gap-3 rounded-md bg-white px-3 py-2 ring-1 ring-slate-200"
+            >
+              <span class="truncate text-slate-800">{{ video.name }}</span>
+              <span class="shrink-0 text-slate-400">{{ (video.size / 1024 / 1024).toFixed(1) }} MB</span>
+            </div>
+          </div>
 
           <div>
             <div class="mb-2 flex items-center gap-2 text-sm font-medium text-slate-700">
@@ -241,28 +382,71 @@ onBeforeUnmount(stopPolling)
 
           <button
             type="submit"
-            :disabled="!file || isSubmitting"
+            :disabled="!selectedFiles.length || isUploading"
             class="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-mint-600 px-5 py-3 font-medium text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Loader2 v-if="isSubmitting" class="h-5 w-5 animate-spin" />
-            开始整理
+            <Loader2 v-if="isUploading" class="h-5 w-5 animate-spin" />
+            开始批量整理
           </button>
         </form>
 
-        <section v-if="currentRun || error" class="mt-5 rounded-lg bg-slate-50 p-4 ring-1 ring-slate-200">
+        <section v-if="batchRun || error" class="mt-5 rounded-lg bg-slate-50 p-4 ring-1 ring-slate-200">
           <div class="flex items-center justify-between gap-3">
             <div>
-              <div class="text-sm font-medium text-slate-950">{{ error ? '处理失败' : completed ? '整理完成' : running ? '正在整理' : '任务状态' }}</div>
-              <div class="mt-1 text-sm text-slate-500">{{ error || currentRun?.run_id }}</div>
+              <div class="text-sm font-medium text-slate-950">{{ error ? '处理失败' : batchDone ? '批量整理完成' : running ? '处理进度' : '任务状态' }}</div>
+              <div class="mt-1 text-sm text-slate-500">{{ error || batchRun?.batch_id }}</div>
             </div>
             <Loader2 v-if="running" class="h-5 w-5 animate-spin text-mint-600" />
           </div>
-          <div v-if="completed && currentRun" class="mt-4 flex flex-wrap gap-3">
-            <a :href="currentRun.review_url || '#'" class="rounded-lg bg-mint-600 px-4 py-2 text-sm font-medium text-white">审阅页面</a>
-            <a :href="currentRun.pdf_url || '#'" target="_blank" class="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-200">
-              <Download class="h-4 w-4" /> 下载 PDF
-            </a>
-            <span class="py-2 text-sm text-slate-500">共 {{ currentRun.slide_count }} 页</span>
+
+          <div v-if="batchRun" class="mt-4 grid gap-3">
+            <div class="h-3 overflow-hidden rounded-full bg-white ring-1 ring-slate-200">
+              <div class="h-full rounded-full bg-mint-600 transition-all" :style="{ width: `${batchProgress}%` }"></div>
+            </div>
+            <div class="grid gap-2 text-sm text-slate-600 sm:grid-cols-5">
+              <span>总数 {{ batchRun.total }}</span>
+              <span>已完成 {{ batchRun.completed }}</span>
+              <span>处理中 {{ batchRun.running }}</span>
+              <span>排队 {{ batchRun.queued }}</span>
+              <span>失败 {{ batchRun.failed }}</span>
+            </div>
+
+            <div class="grid gap-2">
+              <div
+                v-for="run in batchRun.runs"
+                :key="run.run_id"
+                class="grid gap-3 rounded-lg bg-white p-3 ring-1 ring-slate-200 sm:grid-cols-[minmax(0,1fr)_auto]"
+              >
+                <div class="min-w-0">
+                  <div class="truncate text-sm font-medium text-slate-950">{{ run.filename }}</div>
+                  <div class="mt-1 truncate text-xs text-slate-500">{{ run.run_id }}</div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span
+                    class="rounded-full px-2.5 py-1 text-xs font-medium"
+                    :class="run.status === 'completed' ? 'bg-emerald-50 text-mint-600' : run.status === 'failed' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'"
+                  >
+                    {{ runStatusText(run) }}
+                  </span>
+                  <a
+                    v-if="run.review_url"
+                    :href="run.review_url"
+                    class="rounded-lg bg-mint-600 px-3 py-2 text-sm font-medium text-white"
+                  >
+                    审阅页面
+                  </a>
+                  <a
+                    v-if="run.pdf_url"
+                    :href="run.pdf_url"
+                    target="_blank"
+                    class="inline-flex items-center gap-1 rounded-lg bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-200"
+                  >
+                    <Download class="h-4 w-4" /> PDF
+                  </a>
+                  <span v-if="run.slide_count !== null" class="text-sm text-slate-500">{{ run.slide_count }} 页</span>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
       </div>

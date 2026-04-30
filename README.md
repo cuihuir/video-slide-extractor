@@ -4,9 +4,33 @@ Extract clean slide pages from course videos and export them as a PDF.
 
 This project is built for recorded lessons where the teacher writes over printed slides or paper handouts. It samples frames from a video, groups frames that belong to the same page, avoids frames with visible hands or blur, optionally uses OCR to split/merge pages by text content, and generates a PDF plus per-page PNG images.
 
+## Quick Start
+
+```bash
+git clone https://github.com/cuihuir/video-slide-extractor.git
+cd video-slide-extractor
+
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[ocr]"
+
+cd frontend
+npm ci
+npm run build
+cd ..
+
+PYTHONPATH=src uvicorn video2pdf.web_app:app --host 127.0.0.1 --port 8020
+```
+
+Open `http://127.0.0.1:8020`, upload one or more videos, wait for processing,
+then review each completed run and regenerate the PDF after manual edits.
+
+For server deployment, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
 ## Features
 
-- Web UI powered by FastAPI.
+- Web UI powered by FastAPI, with multi-video upload, queued processing, and limited parallel workers.
 - CLI for local batch processing.
 - Stable timestamped output directories for comparing runs.
 - Configurable ROI cropping, frame sampling interval, and page-change threshold.
@@ -69,6 +93,8 @@ Each web run is saved under:
 ```text
 outputs/runs/YYYYMMDD-HHMMSS-video-name/
 ```
+
+The home page supports selecting multiple videos at once. The backend creates one run per video, processes them through a limited parallel worker pool, and shows queued/running/completed/failed counts in the page. Each completed run exposes its own review link and PDF link.
 
 After a run completes, open the review page from the status panel. The review page shows all extracted slide images, lets you delete or restore pages, move pages up or down, and regenerate the PDF. Review choices are saved in `review.json` inside the run directory.
 
