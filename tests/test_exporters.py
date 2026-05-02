@@ -63,6 +63,7 @@ class ExportersTest(unittest.TestCase):
                 [selected_frame(0, 30)],
                 Path(tmp),
                 dedupe_decisions=[{"action": "drop", "reason": "ocr_duplicate"}],
+                handwriting_decisions=[{"strategy": "candidate_restore", "cleaned_pixel_ratio": 1.2}],
                 roi={"x": 20, "y": 90, "width": 950, "height": 540},
             )
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -70,6 +71,7 @@ class ExportersTest(unittest.TestCase):
             self.assertEqual(data["slide_count"], 1)
             self.assertEqual(data["slides"][0]["timestamp"], 0.0)
             self.assertEqual(data["dedupe_decisions"][0]["reason"], "ocr_duplicate")
+            self.assertEqual(data["handwriting_decisions"][0]["strategy"], "candidate_restore")
             self.assertEqual(data["roi"]["width"], 950)
 
     def test_create_pdf_writes_multipage_pdf(self):

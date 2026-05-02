@@ -11,6 +11,7 @@ from .config import ProcessingConfig
 from .dedupe import dedupe_selected_by_visual
 from .export_images import export_selected_images, write_debug_summary
 from .frame_sampling import estimate_video_roi, sample_video
+from .handwriting_cleanup import clean_selected_handwriting
 from .ocr import create_ocr_engine, dedupe_selected_by_ocr_with_report, split_cluster_by_ocr
 from .pdf_export import create_pdf
 from .slide_grouping import SlideCluster, iter_clusters
@@ -35,6 +36,7 @@ def run_pipeline(config: ProcessingConfig) -> PipelineResult:
     clusters: list[SlideCluster] = []
     selected: list[SelectedFrame] = []
     dedupe_decisions: list[dict] = []
+    handwriting_decisions: list[dict] = []
     for cluster in iter_clusters(
         sample_iter,
         similarity_threshold=config.similarity_threshold,
@@ -51,11 +53,9 @@ def run_pipeline(config: ProcessingConfig) -> PipelineResult:
                 sample_interval_seconds=config.ocr_sample_interval,
             )
         for subcluster in subclusters:
-            selection = _compact_selection(
-                select_cleanest_frame(subcluster, min_sharpness=config.min_sharpness)
-            )
-            clusters.append(selection.cluster)
-            selected.append(selection)
+            raw_selection = select_cleanest_frame(subcluster, min_sharpness=config.min_sharpness)
+            clusters.append(raw_selection.cluster)
+            selected.append(raw_selection)
 
     if not clusters:
         raise ValueError("No slide clusters were found")
@@ -70,6 +70,25 @@ def run_pipeline(config: ProcessingConfig) -> PipelineResult:
             search_seconds=config.blur_search_seconds,
             step_seconds=config.blur_search_step,
         )
+
+    cleaned_selected: list[SelectedFrame] = []
+    for selection in selected:
+        cleanup_result = clean_selected_handwriting(
+            selection,
+            enabled=config.handwriting_cleanup,
+        )
+        cleaned_selection = _compact_selection(cleanup_result.selection)
+        cleaned_selected.append(cleaned_selection)
+        handwriting_decisions.append(
+            {
+                "cluster_index": selection.cluster.index,
+                "timestamp": cleaned_selection.sample.timestamp,
+                "strategy": cleanup_result.strategy,
+                "cleaned_pixel_ratio": cleanup_result.cleaned_pixel_ratio,
+            }
+        )
+    selected = cleaned_selected
+    clusters = [item.cluster for item in selected]
 
     if ocr_engine is not None and config.ocr_dedupe:
         dedupe_result = dedupe_selected_by_ocr_with_report(
@@ -103,6 +122,7 @@ def run_pipeline(config: ProcessingConfig) -> PipelineResult:
             selected,
             config.debug_dir,
             dedupe_decisions=dedupe_decisions,
+            handwriting_decisions=handwriting_decisions,
             roi=_roi_debug(resolved_roi),
         )
 

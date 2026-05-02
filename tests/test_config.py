@@ -47,6 +47,7 @@ class ROITest(unittest.TestCase):
         self.assertEqual(config.visual_duplicate_threshold, 260.0)
         self.assertTrue(config.blur_refine)
         self.assertEqual(config.blur_refine_difference_threshold, 430.0)
+        self.assertTrue(config.handwriting_cleanup)
 
     def test_rejects_negative_visual_duplicate_threshold(self):
         with self.assertRaisesRegex(ValueError, "visual_duplicate_threshold must be non-negative"):

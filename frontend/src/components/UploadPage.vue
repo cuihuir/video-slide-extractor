@@ -72,6 +72,7 @@ const minClusterSeconds = ref('0')
 const changeConfirmations = ref('1')
 const ocr = ref('auto')
 const ocrSplit = ref('false')
+const handwritingCleanup = ref('true')
 const ocrSampleInterval = ref('10')
 const dedupeImageThreshold = ref('350')
 const similarityThreshold = ref('250')
@@ -134,6 +135,7 @@ async function submit() {
   formValue(formData, 'annotation_duplicate_threshold', annotationDuplicateThreshold.value)
   formValue(formData, 'min_sharpness', minSharpness.value)
   formValue(formData, 'ocr_split', ocrSplit.value)
+  formValue(formData, 'handwriting_cleanup', handwritingCleanup.value)
   formValue(formData, 'debug', 'true')
   try {
     const batch = await createBatch(formData)
@@ -374,6 +376,7 @@ onBeforeUnmount(stopPolling)
             <label class="grid gap-1 text-sm text-slate-600">清晰度阈值 <input v-model="minSharpness" type="number" step="1" min="0" class="rounded-md border border-slate-200 bg-white px-3 py-2 text-slate-950" /></label>
             <label class="grid gap-1 text-sm text-slate-600">OCR <select v-model="ocr" class="rounded-md border border-slate-200 bg-white px-3 py-2 text-slate-950"><option value="auto">自动</option><option value="require">必须启用</option><option value="off">关闭</option></select></label>
             <label class="grid gap-1 text-sm text-slate-600">OCR 补拆页 <select v-model="ocrSplit" class="rounded-md border border-slate-200 bg-white px-3 py-2 text-slate-950"><option value="false">关闭</option><option value="true">开启</option></select></label>
+            <label class="grid gap-1 text-sm text-slate-600">手写清理 <select v-model="handwritingCleanup" class="rounded-md border border-slate-200 bg-white px-3 py-2 text-slate-950"><option value="true">开启</option><option value="false">关闭</option></select></label>
             <label class="grid gap-1 text-sm text-slate-600">OCR 间隔秒 <input v-model="ocrSampleInterval" type="number" step="1" min="0" class="rounded-md border border-slate-200 bg-white px-3 py-2 text-slate-950" /></label>
             <label class="grid gap-1 text-sm text-slate-600">去重图像阈值 <input v-model="dedupeImageThreshold" type="number" step="1" min="0" class="rounded-md border border-slate-200 bg-white px-3 py-2 text-slate-950" /></label>
             <label class="grid gap-1 text-sm text-slate-600">最短页秒数 <input v-model="minClusterSeconds" type="number" step="0.5" min="0" class="rounded-md border border-slate-200 bg-white px-3 py-2 text-slate-950" /></label>

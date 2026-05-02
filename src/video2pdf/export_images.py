@@ -24,6 +24,7 @@ def write_debug_summary(
     selected: list[SelectedFrame],
     debug_dir: Path,
     dedupe_decisions: list[dict] | None = None,
+    handwriting_decisions: list[dict] | None = None,
     roi: dict | None = None,
 ) -> Path:
     debug_dir.mkdir(parents=True, exist_ok=True)
@@ -31,6 +32,7 @@ def write_debug_summary(
         "slide_count": len(selected),
         "roi": roi,
         "dedupe_decisions": dedupe_decisions or [],
+        "handwriting_decisions": handwriting_decisions or [],
         "slides": [
             {
                 "slide_index": index,

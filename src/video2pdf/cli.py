@@ -88,6 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ocr-split", action="store_true", help="Use OCR to split same-looking visual clusters")
     parser.add_argument("--no-ocr-dedupe", action="store_true", help="Skip OCR-based adjacent duplicate removal")
     parser.add_argument("--no-blur-refine", action="store_true", help="Skip nearby-frame search for blurry selected pages")
+    parser.add_argument("--no-handwriting-cleanup", action="store_true", help="Skip conservative same-page handwriting cleanup")
     parser.add_argument("--debug", action="store_true", help="Write debug summary files")
     return parser
 
@@ -120,6 +121,7 @@ def main(argv: list[str] | None = None) -> int:
         ocr_dedupe=not args.no_ocr_dedupe,
         blur_refine=not args.no_blur_refine,
         blur_refine_difference_threshold=args.blur_refine_difference_threshold,
+        handwriting_cleanup=not args.no_handwriting_cleanup,
     )
 
     try:

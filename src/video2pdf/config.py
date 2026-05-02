@@ -71,6 +71,7 @@ class ProcessingConfig:
     blur_refine_difference_threshold: float = 430.0
     blur_search_seconds: float = 1.0
     blur_search_step: float = 0.25
+    handwriting_cleanup: bool = True
 
     def __post_init__(self) -> None:
         _require_positive("frame_interval", self.frame_interval)
@@ -116,6 +117,7 @@ class ProcessingConfig:
         blur_refine_difference_threshold: float = 430.0,
         blur_search_seconds: float = 1.0,
         blur_search_step: float = 0.25,
+        handwriting_cleanup: bool = True,
     ) -> "ProcessingConfig":
         if output_dir is None:
             output_dir = Path("outputs") / input_path.stem
@@ -144,6 +146,7 @@ class ProcessingConfig:
             blur_refine_difference_threshold=blur_refine_difference_threshold,
             blur_search_seconds=blur_search_seconds,
             blur_search_step=blur_search_step,
+            handwriting_cleanup=handwriting_cleanup,
         )
 
     @property

@@ -102,6 +102,7 @@ class RunManager:
         annotation_duplicate_threshold: float,
         min_sharpness: float,
         ocr_split: bool,
+        handwriting_cleanup: bool,
         debug: bool,
     ) -> RunRecord:
         record, config = self._prepare_run(
@@ -118,6 +119,7 @@ class RunManager:
             annotation_duplicate_threshold=annotation_duplicate_threshold,
             min_sharpness=min_sharpness,
             ocr_split=ocr_split,
+            handwriting_cleanup=handwriting_cleanup,
             debug=debug,
             batch_id=None,
         )
@@ -139,6 +141,7 @@ class RunManager:
         annotation_duplicate_threshold: float,
         min_sharpness: float,
         ocr_split: bool,
+        handwriting_cleanup: bool,
         debug: bool,
     ) -> dict:
         if not videos:
@@ -161,6 +164,7 @@ class RunManager:
                     annotation_duplicate_threshold=annotation_duplicate_threshold,
                     min_sharpness=min_sharpness,
                     ocr_split=ocr_split,
+                    handwriting_cleanup=handwriting_cleanup,
                     debug=debug,
                     batch_id=batch_id,
                 )
@@ -209,6 +213,7 @@ class RunManager:
         annotation_duplicate_threshold: float,
         min_sharpness: float,
         ocr_split: bool,
+        handwriting_cleanup: bool,
         debug: bool,
         batch_id: str | None,
     ) -> tuple[RunRecord, ProcessingConfig]:
@@ -239,6 +244,7 @@ class RunManager:
             visual_duplicate_threshold=visual_duplicate_threshold,
             annotation_duplicate_threshold=annotation_duplicate_threshold,
             ocr_split=ocr_split,
+            handwriting_cleanup=handwriting_cleanup,
         )
         record = RunRecord(
             run_id=run_id,
@@ -430,6 +436,7 @@ def create_app(manager: RunManager | None = None, frontend_dist: Path | None = N
         annotation_duplicate_threshold: float = Form(default=430.0),
         min_sharpness: float = Form(default=800.0),
         ocr_split: bool = Form(default=False),
+        handwriting_cleanup: bool = Form(default=True),
         debug: bool = Form(default=True),
     ) -> dict:
         try:
@@ -447,6 +454,7 @@ def create_app(manager: RunManager | None = None, frontend_dist: Path | None = N
                 annotation_duplicate_threshold=annotation_duplicate_threshold,
                 min_sharpness=min_sharpness,
                 ocr_split=ocr_split,
+                handwriting_cleanup=handwriting_cleanup,
                 debug=debug,
             )
         except ValueError as exc:
@@ -468,6 +476,7 @@ def create_app(manager: RunManager | None = None, frontend_dist: Path | None = N
         annotation_duplicate_threshold: float = Form(default=430.0),
         min_sharpness: float = Form(default=800.0),
         ocr_split: bool = Form(default=False),
+        handwriting_cleanup: bool = Form(default=True),
         debug: bool = Form(default=True),
     ) -> dict:
         try:
@@ -485,6 +494,7 @@ def create_app(manager: RunManager | None = None, frontend_dist: Path | None = N
                 annotation_duplicate_threshold=annotation_duplicate_threshold,
                 min_sharpness=min_sharpness,
                 ocr_split=ocr_split,
+                handwriting_cleanup=handwriting_cleanup,
                 debug=debug,
             )
         except ValueError as exc:

@@ -120,6 +120,7 @@ class WebTest(unittest.TestCase):
                     "visual_duplicate_threshold": "180",
                     "annotation_duplicate_threshold": "420",
                     "ocr_split": "true",
+                    "handwriting_cleanup": "false",
                 },
             )
 
@@ -133,6 +134,7 @@ class WebTest(unittest.TestCase):
             self.assertEqual(fake_runner.last_config.visual_duplicate_threshold, 180.0)
             self.assertEqual(fake_runner.last_config.annotation_duplicate_threshold, 420.0)
             self.assertTrue(fake_runner.last_config.ocr_split)
+            self.assertFalse(fake_runner.last_config.handwriting_cleanup)
 
     def test_status_and_pdf_download_use_run_id(self):
         with tempfile.TemporaryDirectory() as tmp:

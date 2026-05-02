@@ -39,6 +39,7 @@ For server deployment, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 - Nearby-frame refinement for replacing blurry selected pages with clearer same-page frames.
 - Optional OCR with RapidOCR for text-aware deduplication, with OCR splitting available when needed.
 - Annotation-aware adjacent dedupe for removing handwritten-answer progress frames.
+- Conservative same-page handwriting cleanup that restores ink-like pixels from cleaner candidate frames.
 - Debug JSON output for inspecting timestamps, scores, and selected frames.
 
 ## Project Structure
@@ -123,6 +124,9 @@ The output directory contains:
 - `slides/slide_###.png`: selected page images.
 - `debug/clusters.json`: selection metadata.
 - `review.json`: manual review order after using the Web review page.
+
+Handwriting cleanup is enabled by default. Use `--no-handwriting-cleanup` when
+you want to keep the exact selected frames without conservative ink removal.
 
 ## Testing
 

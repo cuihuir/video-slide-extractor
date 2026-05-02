@@ -42,6 +42,9 @@ class FrontendSourceTest(unittest.TestCase):
         self.assertIn("处理进度", upload)
         self.assertIn("待审阅", upload)
         self.assertIn("run.review_url", upload)
+        self.assertIn("handwritingCleanup", upload)
+        self.assertIn("handwriting_cleanup", upload)
+        self.assertIn("手写清理", upload)
 
     def test_upload_page_restores_last_batch_after_returning_from_review(self):
         upload = Path("frontend/src/components/UploadPage.vue").read_text(encoding="utf-8")
